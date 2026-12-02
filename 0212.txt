@@ -1,0 +1,1385 @@
+Ниже все файлы в финальном состоянии, у каждого указан путь. Сборку я не проверял. Пути Техсхемы в <...> мне неизвестны, их нужно подставить.
+Раскладка
+C:\project\extra\extra_modules\          ← общий источник
+    add_extra_modules.cmake
+    HelpManager\
+        CMakeLists.txt
+        HelpManager.cmake
+        core\      HelpManager.h/.cpp, HelpAudit.h/.cpp, HelpWindow.h/.cpp, HelpDialog.ui
+        plugin_geo\ HelpModuleCreator.h/.cpp
+        plugin_sbo\ SboHelpCreator.h/.cpp
+
+C:\project\GeoScheme\src\extra_modules\  ← копия папки выше (по умолчанию сборка идёт из неё)
+C:\project\Txc_Work\extra_modules\       ← копия папки выше
+
+C:\project\GeoScheme\src\ExtraModulesConfig\CMakeLists.txt   (новый)
+C:\project\Txc_Work\ExtraModulesConfig\CMakeLists.txt        (новый)
+C:\project\GeoScheme\src\HelpManager\Doc_Resurces.qrc + Doc\help_map.json (остаются только они)
+C:\project\extra\html\Geo\help.qhp, C:\project\extra\html\Tec\help.qhp
+
+Общий модуль (extra\extra_modules)
+extra_modules\add_extra_modules.cmake
+# Подключает все подпапки этой папки, где есть CMakeLists.txt.
+# Параметры модулей (HELPMANAGER_* и др.) продукт задаёт ДО include().
+if(NOT EXTRA_MODULES_DIR)
+    set(EXTRA_MODULES_DIR "${CMAKE_CURRENT_LIST_DIR}")
+endif()
+
+function(find_extra_modules search_dir dir_list)
+    file(GLOB subdirs RELATIVE ${search_dir} ${search_dir}/*)
+    set(extra_modules_list "")
+    foreach(subdir ${subdirs})
+        if(IS_DIRECTORY ${search_dir}/${subdir})
+            list(APPEND extra_modules_list ${search_dir}/${subdir})
+        endif()
+    endforeach()
+    set(${dir_list} ${extra_modules_list} PARENT_SCOPE)
+endfunction()
+
+find_extra_modules("${EXTRA_MODULES_DIR}" found_modules)
+
+include(FetchContent)
+set(FETCHED_COMPONENTS "")
+
+foreach(MODULE_PATH IN LISTS found_modules)
+    if(EXISTS ${MODULE_PATH}/CMakeLists.txt)
+        get_filename_component(MODULE_NAME ${MODULE_PATH} NAME)
+        FetchContent_Declare(${MODULE_NAME} SOURCE_DIR ${MODULE_PATH})
+        list(APPEND FETCHED_COMPONENTS ${MODULE_NAME})
+    endif()
+endforeach()
+
+foreach(COMPONENT IN LISTS FETCHED_COMPONENTS)
+    FetchContent_MakeAvailable(${COMPONENT})
+endforeach()
+extra_modules\HelpManager\CMakeLists.txt
+# Модуль не подключается, если продукт не задал параметры
+if(NOT HELPMANAGER_PRODUCT)
+    message(STATUS "HelpManager: HELPMANAGER_PRODUCT not set, skipped")
+    return()
+endif()
+
+# в кластерной версии Техсхемы справки нет
+if(TECSCHEME_CLUSTER_VERSION)
+    return()
+endif()
+
+# по умолчанию help.qch генерируется
+if(NOT DEFINED HELPMANAGER_BUILD_QCH)
+    set(HELPMANAGER_BUILD_QCH ON)
+endif()
+
+include(${CMAKE_CURRENT_LIST_DIR}/HelpManager.cmake)
+
+add_help_module(HelpManager
+    PRODUCT   ${HELPMANAGER_PRODUCT}
+    QHP       "${HELPMANAGER_QHP}"
+    DOC_DIR   "${HELPMANAGER_DOC_DIR}"
+    QRC       "${HELPMANAGER_QRC}"
+    BUILD_QCH ${HELPMANAGER_BUILD_QCH}
+    INCLUDES  ${HELPMANAGER_INCLUDES}
+    LIBS      ${HELPMANAGER_LIBS})
+
+if(HELPMANAGER_OUTPUT_DIR)
+    set_target_properties(HelpManager PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${HELPMANAGER_OUTPUT_DIR}"
+        LIBRARY_OUTPUT_DIRECTORY "${HELPMANAGER_OUTPUT_DIR}")
+endif()
+
+if(NOT HELPMANAGER_INSTALL_DIR)
+    set(HELPMANAGER_INSTALL_DIR "${CMAKE_INSTALL_BINDIR}/gsmodules")
+endif()
+install(TARGETS HelpManager DESTINATION "${HELPMANAGER_INSTALL_DIR}")
+extra_modules\HelpManager\HelpManager.cmake
+set(HELP_MANAGER_DIR "${CMAKE_CURRENT_LIST_DIR}")
+
+# add_help_module(<target>
+#     PRODUCT   GEO|SBO
+#     QHP       <путь к help.qhp>
+#     DOC_DIR   <папка, где лежат PDF продукта, туда копируется help.qch>
+#     QRC       <qrc продукта с help_map.json и переводами>
+#     BUILD_QCH ON|OFF   (по умолчанию ON: генерировать help.qch)
+#     INCLUDES  <каталоги с заголовками интерфейса плагина>
+#     LIBS      <библиотеки продукта>)
+function(add_help_module TARGET)
+    cmake_parse_arguments(H "" "PRODUCT;QHP;DOC_DIR;QRC;BUILD_QCH" "INCLUDES;LIBS" ${ARGN})
+
+    if(NOT DEFINED H_BUILD_QCH OR "${H_BUILD_QCH}" STREQUAL "")
+        set(H_BUILD_QCH ON)
+    endif()
+
+    if(NOT H_PRODUCT)
+        message(FATAL_ERROR "add_help_module: PRODUCT is required")
+    endif()
+    if(H_BUILD_QCH AND (NOT H_QHP OR NOT H_DOC_DIR))
+        message(FATAL_ERROR "add_help_module: QHP and DOC_DIR are required when BUILD_QCH is ON")
+    endif()
+    if(H_BUILD_QCH AND NOT EXISTS "${H_QHP}")
+        message(FATAL_ERROR "add_help_module: help.qhp not found: ${H_QHP}")
+    endif()
+
+    find_package(Qt5 COMPONENTS Core Widgets Help REQUIRED)
+
+    set(CMAKE_AUTOMOC ON)
+    set(CMAKE_AUTOUIC ON)
+
+    set(_core "${HELP_MANAGER_DIR}/core")
+    if(H_PRODUCT STREQUAL "GEO")
+        set(_plugin_dir "${HELP_MANAGER_DIR}/plugin_geo")
+        set(_plugin_src "${_plugin_dir}/HelpModuleCreator.cpp")
+    elseif(H_PRODUCT STREQUAL "SBO")
+        set(_plugin_dir "${HELP_MANAGER_DIR}/plugin_sbo")
+        set(_plugin_src "${_plugin_dir}/SboHelpCreator.cpp")
+    else()
+        message(FATAL_ERROR "add_help_module: unknown PRODUCT '${H_PRODUCT}'")
+    endif()
+
+    set(_qrc_srcs "")
+    if(H_QRC)
+        qt5_add_resources(_qrc_srcs "${H_QRC}")
+    endif()
+
+    add_library(${TARGET} SHARED
+        ${_core}/HelpManager.h
+        ${_core}/HelpManager.cpp
+        ${_core}/HelpAudit.h
+        ${_core}/HelpAudit.cpp
+        ${_core}/HelpWindow.h
+        ${_core}/HelpWindow.cpp
+        ${_core}/HelpDialog.ui
+        ${_plugin_src}
+        ${_qrc_srcs})
+    set_target_properties(${TARGET} PROPERTIES PREFIX "")
+
+    target_include_directories(${TARGET} PRIVATE
+        ${_core} ${_plugin_dir} ${H_INCLUDES})
+    target_link_libraries(${TARGET} ${H_LIBS} Qt5::Core Qt5::Widgets Qt5::Help)
+    target_compile_definitions(${TARGET} PRIVATE QT_PLUGIN)
+
+    if(NOT H_BUILD_QCH)
+        message(STATUS "HelpManager[${H_PRODUCT}]: help.qch generation is OFF")
+        return()
+    endif()
+
+    # ---- генерация help.qch тем же Qt, которым собирается продукт ----
+    get_filename_component(_qt_bin "${Qt5Core_DIR}/../../../bin" ABSOLUTE)
+    find_program(QHELPGENERATOR_EXE
+        NAMES qhelpgenerator qhelpgenerator-qt5
+        HINTS "${_qt_bin}")
+    if(NOT QHELPGENERATOR_EXE)
+        message(FATAL_ERROR "qhelpgenerator not found (looked in ${_qt_bin})")
+    endif()
+
+    get_filename_component(_qhp_dir "${H_QHP}" DIRECTORY)
+    set(_gen "${_qhp_dir}/help.qch")                      # extra/html/Geo|Tec
+    set(_doc "${H_DOC_DIR}/help.qch")                     # рядом с PDF (для install)
+    set(_bin "${CMAKE_BINARY_DIR}/bin/help/help.qch")     # для запуска из IDE
+
+    file(MAKE_DIRECTORY "${H_DOC_DIR}" "${CMAKE_BINARY_DIR}/bin/help")
+
+    add_custom_command(
+        OUTPUT "${_gen}" "${_doc}" "${_bin}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${H_DOC_DIR}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/bin/help"
+        COMMAND "${QHELPGENERATOR_EXE}" "${H_QHP}" -o "${_gen}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_gen}" "${_doc}"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${_gen}" "${_bin}"
+        DEPENDS "${H_QHP}"
+        COMMENT "Generating help.qch from ${H_QHP}"
+        VERBATIM)
+    add_custom_target(${TARGET}_qch ALL DEPENDS "${_bin}")
+    add_dependencies(${TARGET} ${TARGET}_qch)
+
+    # путь для запуска из IDE (прямые слеши)
+    file(TO_CMAKE_PATH "${_bin}" _dev)
+    target_compile_definitions(${TARGET} PRIVATE "HELP_QCH_DEV_PATH=\"${_dev}\"")
+
+    message(STATUS "HelpManager[${H_PRODUCT}] qhp: ${H_QHP}")
+    message(STATUS "HelpManager[${H_PRODUCT}] qch: ${_gen} -> ${_doc}, ${_bin}")
+endfunction()
+extra_modules\HelpManager\core\HelpManager.h
+#ifndef HELPMANAGER_H
+#define HELPMANAGER_H
+
+#include <QObject>
+#include <QString>
+#include <QMap>
+#include <QPointer>
+#include <QPoint>
+#include <QUrl>
+#include <QTextBrowser>
+#include <QHelpEngine>
+
+class QAction;
+class QWidget;
+class QEvent;
+class HelpWindow;
+
+enum class HelpHit { Direct, Inherited, None };
+
+struct HelpResolve {
+    QString page;        // найденная страница (пусто, если не найдена)
+    QString matchedKey;  // ключ из help_map.json
+    HelpHit hit = HelpHit::None;
+};
+
+class HelpBrowser : public QTextBrowser {
+    Q_OBJECT
+public:
+    HelpBrowser(QHelpEngine* engine, QWidget* parent = nullptr)
+        : QTextBrowser(parent), m_engine(engine) {}
+
+protected:
+    QVariant loadResource(int type, const QUrl& name) override {
+        if (name.scheme() == QLatin1String("qthelp"))
+            return m_engine->fileData(name);
+        return QTextBrowser::loadResource(type, name);
+    }
+private:
+    QHelpEngine* m_engine;
+};
+
+class HelpManager : public QObject
+{
+    Q_OBJECT
+public:
+    static HelpManager& instance();
+
+    // Ищет help.qch (bin/help рядом с exe, затем путь сборки), читает карту
+    // из qrc продукта и запускает справочный движок.
+    bool startDefault(const QString& mapResource);
+
+    QString helpNamespace() const { return m_namespace; }
+    QHelpEngine* engine() const { return m_helpEngine; }
+    const QMap<QString, QString>& helpMap() const { return m_helpMap; }
+
+    void setUseEmbeddedViewer(bool on) { m_useEmbeddedViewer = on; }
+    void setAllowExternalUrls(bool on) { m_allowExternalUrls = on; }
+
+    // Единая логика поиска страницы: на ней работают и F1, и аудит
+    HelpResolve resolve(QObject* obj) const;
+    QUrl pageUrl(const QString& page) const;
+
+    void openHelp(const QString& urlSource);
+    void openHelpForKey(const QString& key);
+    void showHelpForObject(QObject* obj);
+    void dumpMappings() const;
+
+protected:
+    bool eventFilter(QObject* obj, QEvent* event) override;
+
+private:
+    explicit HelpManager(QObject* parent = nullptr);
+    void initialize();
+    void loadSitemap();
+    void printHierarchy(QObject* obj) const;
+    QAction* actionAt(QWidget* widget, const QPoint& globalPos);
+
+    QString m_qchPath;
+    QString m_namespace;
+    QString m_mapResource;
+    QMap<QString, QString> m_helpMap;
+    bool m_useEmbeddedViewer = true;
+    bool m_allowExternalUrls = false;
+    bool m_started = false;
+
+    QHelpEngine* m_helpEngine = nullptr;
+    QPointer<HelpWindow> m_helpWindow;
+};
+
+#endif // HELPMANAGER_H
+extra_modules\HelpManager\core\HelpManager.cpp
+#include "HelpManager.h"
+#include "HelpWindow.h"
+#include "HelpAudit.h"
+
+#include <QAction>
+#include <QApplication>
+#include <QCoreApplication>
+#include <QCursor>
+#include <QDebug>
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QKeyEvent>
+#include <QLibraryInfo>
+#include <QMenu>
+#include <QMessageBox>
+#include <QStandardPaths>
+#include <QToolBar>
+#include <QToolButton>
+#include <QTranslator>
+#include <QHelpSearchEngine>
+
+HelpManager& HelpManager::instance()
+{
+    static HelpManager inst;
+    return inst;
+}
+
+HelpManager::HelpManager(QObject* parent)
+    : QObject(parent)
+{
+}
+
+bool HelpManager::startDefault(const QString& mapResource)
+{
+    if (m_started) return true;
+
+    QStringList candidates;
+    candidates << QCoreApplication::applicationDirPath() + "/help/help.qch";
+#ifdef HELP_QCH_DEV_PATH
+    candidates << QString::fromUtf8(HELP_QCH_DEV_PATH);
+#endif
+
+    m_qchPath.clear();
+    for (const QString& p : candidates) {
+        if (QFile::exists(p)) { m_qchPath = p; break; }
+    }
+    if (m_qchPath.isEmpty()) {
+        qWarning() << "HelpManager: help.qch not found. Searched:" << candidates;
+        return false;
+    }
+
+    m_mapResource = mapResource;
+    initialize();
+    m_started = (m_helpEngine != nullptr);
+    return m_started;
+}
+
+void HelpManager::initialize()
+{
+    static QTranslator qtTranslator;
+    static QTranslator qtBaseTranslator;
+    const QString trPath = QLibraryInfo::location(QLibraryInfo::TranslationsPath);
+
+    if (qtTranslator.load(":/Translations/qt_help_ru.qm") ||
+        qtTranslator.load("qt_help_ru.qm", trPath))
+        qApp->installTranslator(&qtTranslator);
+    if (qtBaseTranslator.load(":/Translations/qtbase_ru.qm") ||
+        qtBaseTranslator.load("qtbase_ru.qm", trPath))
+        qApp->installTranslator(&qtBaseTranslator);
+
+    // namespace записан в самом qch (тег <namespace> в help.qhp)
+    m_namespace = QHelpEngineCore::namespaceName(m_qchPath);
+    if (m_namespace.isEmpty()) {
+        qWarning() << "HelpManager: cannot read namespace from" << m_qchPath;
+        return;
+    }
+
+    // .qhc - собственная база движка (регистрации и поисковый индекс).
+    // qch никуда не копируется, регистрируется по месту.
+    const QString dataDir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+                            + "/help";
+    QDir().mkpath(dataDir);
+    const QString qhcPath = dataDir + "/help_engine.qhc";
+
+    m_helpEngine = new QHelpEngine(qhcPath, this);
+    if (!m_helpEngine->setupData()) {
+        // база повреждена - пересоздаём
+        delete m_helpEngine;
+        QFile::remove(qhcPath);
+        m_helpEngine = new QHelpEngine(qhcPath, this);
+        if (!m_helpEngine->setupData()) {
+            qWarning() << "HelpManager: setupData failed:" << m_helpEngine->error();
+            delete m_helpEngine;
+            m_helpEngine = nullptr;
+            return;
+        }
+    }
+
+    // путь к qch мог измениться между сборками - перерегистрируем всё
+    const QStringList registered = m_helpEngine->registeredDocumentations();
+    for (const QString& ns : registered)
+        m_helpEngine->unregisterDocumentation(ns);
+
+    if (!m_helpEngine->registerDocumentation(m_qchPath)) {
+        qWarning() << "HelpManager: registerDocumentation failed:"
+                   << m_qchPath << m_helpEngine->error();
+        return;
+    }
+    m_helpEngine->setupData();   // обновить дерево содержания
+
+    m_helpEngine->searchEngine()->reindexDocumentation();
+
+    qApp->installEventFilter(this);
+    loadSitemap();
+}
+
+void HelpManager::loadSitemap()
+{
+    m_helpMap.clear();
+    QFile file(m_mapResource);
+    if (!file.open(QIODevice::ReadOnly)) {
+        qWarning() << "HelpManager: help map not found in resources:" << m_mapResource;
+        return;
+    }
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (doc.isNull()) return;
+
+    const QJsonObject mapObj = doc.object().value("map").toObject();
+    for (auto it = mapObj.begin(); it != mapObj.end(); ++it)
+        m_helpMap.insert(it.key(), it.value().toString());
+}
+
+QUrl HelpManager::pageUrl(const QString& page) const
+{
+    // якорь (#...) отделяем до подмены имени файла
+    const QUrl src(page, QUrl::TolerantMode);
+    QString file = src.path();
+    if (!file.endsWith("_print.html"))
+        file = file.endsWith(".html") ? file.left(file.size() - 5) + "_print.html"
+                                      : file + "_print.html";
+    QUrl url;
+    url.setScheme("qthelp");
+    url.setHost(m_namespace);
+    url.setPath("/doc/" + file);
+    if (src.hasFragment()) url.setFragment(src.fragment());
+    return url;
+}
+
+void HelpManager::openHelp(const QString& urlSource)
+{
+    if (!m_helpEngine) return;
+
+    const QUrl url = pageUrl(urlSource);
+
+    if (m_helpWindow) {
+        m_helpWindow->setSource(url);
+        m_helpWindow->activateWindow();
+        m_helpWindow->raise();
+        return;
+    }
+    m_helpWindow = new HelpWindow(m_helpEngine);
+    m_helpWindow->setAttribute(Qt::WA_DeleteOnClose);
+    m_helpWindow->show();
+    m_helpWindow->setSource(url);
+}
+
+HelpResolve HelpManager::resolve(QObject* obj) const
+{
+    HelpResolve r;
+    int level = 0;
+
+    for (QObject* cur = obj; cur; ++level) {
+        // direct=true: ключ относится именно к самому элементу
+        auto found = [&](const QString& key, bool direct) -> bool {
+            if (key.isEmpty() || !m_helpMap.contains(key)) return false;
+            r.page = m_helpMap.value(key);
+            r.matchedKey = key;
+            r.hit = (level == 0 && direct) ? HelpHit::Direct : HelpHit::Inherited;
+            return true;
+        };
+
+        const QString objName = cur->objectName();
+        const QString id = objName.isEmpty()
+            ? QString::fromLatin1(cur->metaObject()->className()) : objName;
+
+        if (found(cur->property("helpKey").toString(), true)) return r;
+
+        if (QAction* a = qobject_cast<QAction*>(cur))
+            if (found(a->text().remove('&').trimmed(), true)) return r;
+
+        if (cur->isWidgetType()) {
+            QWidget* w = static_cast<QWidget*>(cur)->window();
+            if (w && found(w->windowTitle(), false)) return r;
+        }
+
+        QObject* parentObj = cur->isWidgetType()
+            ? static_cast<QObject*>(static_cast<QWidget*>(cur)->parentWidget())
+            : cur->parent();
+        if (parentObj) {
+            const QString pid = parentObj->objectName().isEmpty()
+                ? QString::fromLatin1(parentObj->metaObject()->className())
+                : parentObj->objectName();
+            if (found(pid + "/" + id, true)) return r;
+        }
+
+        if (found(id, !objName.isEmpty())) return r;
+
+        for (const QMetaObject* m = cur->metaObject(); m; m = m->superClass())
+            if (found(QString::fromLatin1(m->className()), false)) return r;
+
+        cur = parentObj;
+    }
+    return r;
+}
+
+void HelpManager::showHelpForObject(QObject* obj)
+{
+    if (!obj) return;
+    const HelpResolve r = resolve(obj);
+    HelpAudit::logPress(*this, obj, r);   // пишет в журнал, если он включён
+    openHelp(r.page.isEmpty() ? QString("index_print.html") : r.page);
+}
+
+void HelpManager::printHierarchy(QObject* obj) const
+{
+    if (!obj) return;
+    QStringList hierarchy;
+    QObject* current = obj;
+    while (current) {
+        const QString name = current->objectName().isEmpty()
+                                 ? QString("<no name>") : current->objectName();
+        hierarchy.prepend(QString("%1[%2]")
+                              .arg(QString::fromLatin1(current->metaObject()->className()), name));
+        if (QWidget* w = qobject_cast<QWidget*>(current)) current = w->parentWidget();
+        else current = current->parent();
+    }
+    qDebug().noquote() << "Help hierarchy:" << hierarchy.join(" > ");
+}
+
+bool HelpManager::eventFilter(QObject* obj, QEvent* event)
+{
+    if (event->type() == QEvent::KeyPress) {
+        QKeyEvent* ke = static_cast<QKeyEvent*>(event);
+        const bool ctrlShift = (ke->modifiers() & Qt::ControlModifier) &&
+                               (ke->modifiers() & Qt::ShiftModifier);
+
+        // Ctrl+Shift+F1: аудит покрытия
+        if (ke->key() == Qt::Key_F1 && ctrlShift) {
+            HelpAudit::runInteractive(*this);
+            return true;
+        }
+
+        // Ctrl+Shift+F2: включить/выключить журнал нажатий F1
+        if (ke->key() == Qt::Key_F2 && ctrlShift) {
+            const bool on = !HelpAudit::journalEnabled();
+            HelpAudit::setJournalEnabled(on);
+            QMessageBox::information(nullptr, QString::fromUtf8("Журнал F1"),
+                on ? QString::fromUtf8("Журнал включён:\n") + HelpAudit::journalPath()
+                   : QString::fromUtf8("Журнал выключен.\n\n") + HelpAudit::journalSummary());
+            return true;
+        }
+
+        if (ke->key() == Qt::Key_F1) {
+            QWidget* widgetAtMouse = QApplication::widgetAt(QCursor::pos());
+            QObject* target = nullptr;
+            if (widgetAtMouse) {
+                QAction* action = actionAt(widgetAtMouse, QCursor::pos());
+                target = action ? static_cast<QObject*>(action)
+                                : static_cast<QObject*>(widgetAtMouse);
+            } else {
+                target = QApplication::focusWidget();
+            }
+            if (target) {
+                printHierarchy(target);
+                showHelpForObject(target);
+                return true;
+            }
+        }
+    }
+    return QObject::eventFilter(obj, event);
+}
+
+QAction* HelpManager::actionAt(QWidget* widget, const QPoint& globalPos)
+{
+    if (!widget) return nullptr;
+    const QPoint localPos = widget->mapFromGlobal(globalPos);
+    if (QMenu* menu = qobject_cast<QMenu*>(widget))
+        return menu->actionAt(localPos);
+    if (QToolBar* toolbar = qobject_cast<QToolBar*>(widget)) {
+        if (QAction* act = toolbar->actionAt(localPos)) return act;
+        for (QAction* action : toolbar->actions())
+            if (toolbar->actionGeometry(action).contains(localPos))
+                return action;
+    }
+    if (QToolButton* btn = qobject_cast<QToolButton*>(widget))
+        return btn->defaultAction();
+    return nullptr;
+}
+
+void HelpManager::openHelpForKey(const QString& key)
+{
+    if (m_helpMap.contains(key)) openHelp(m_helpMap.value(key));
+}
+
+void HelpManager::dumpMappings() const
+{
+    for (auto it = m_helpMap.begin(); it != m_helpMap.end(); ++it)
+        qDebug() << it.key() << "->" << it.value();
+}
+extra_modules\HelpManager\core\HelpAudit.h
+#ifndef HELPAUDIT_H
+#define HELPAUDIT_H
+
+#include <QString>
+#include "HelpManager.h"   // HelpResolve
+
+class QObject;
+
+class HelpAudit
+{
+public:
+    // ---- аудит покрытия (по созданным окнам) ----
+    static bool run(const HelpManager& hm, const QString& csvPath,
+                    QString* summary = nullptr);
+    static void runInteractive(const HelpManager& hm);
+
+    // ---- журнал нажатий F1 ----
+    static bool journalEnabled();
+    static void setJournalEnabled(bool on);
+    static QString journalPath();
+    static void logPress(const HelpManager& hm, QObject* target, const HelpResolve& r);
+    static QString journalSummary();
+};
+
+#endif // HELPAUDIT_H
+extra_modules\HelpManager\core\HelpAudit.cpp
+#include "HelpAudit.h"
+#include "HelpManager.h"
+#include "HelpWindow.h"
+
+#include <QAbstractButton>
+#include <QAction>
+#include <QApplication>
+#include <QDateTime>
+#include <QDebug>
+#include <QDialog>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHelpEngine>
+#include <QMainWindow>
+#include <QMessageBox>
+#include <QSet>
+#include <QStandardPaths>
+#include <QTextStream>
+#include <QToolButton>
+
+namespace {
+
+// журнал включается переменной окружения HELP_F1_LOG или Ctrl+Shift+F2
+bool g_journal = qEnvironmentVariableIsSet("HELP_F1_LOG");
+
+// значение для CSV: без переводов строк и разделителя ';', кавычки удвоены
+QString csv(QString s)
+{
+    s = s.simplified();
+    s.replace(';', ',');
+    s.replace('"', "\"\"");
+    return '"' + s + '"';
+}
+
+struct Item {
+    QObject* obj;
+    QString type, text, window;
+};
+
+QList<Item> collectItems()
+{
+    QList<Item> items;
+    QSet<QObject*> seen;
+
+    for (QWidget* w : QApplication::allWidgets()) {
+        if (!w->window() || qobject_cast<HelpWindow*>(w->window())) continue;
+        const QString win = w->window()->windowTitle();
+
+        if (w->isWindow() && (qobject_cast<QDialog*>(w) || qobject_cast<QMainWindow*>(w)))
+            items.append({w, "Window", w->windowTitle(), win});
+
+        for (QAction* a : w->actions()) {
+            const QString t = a->text().remove('&').trimmed();
+            if (a->isSeparator() || t.isEmpty() || seen.contains(a)) continue;
+            seen.insert(a);
+            items.append({a, "Action", t, win});
+        }
+
+        if (auto* b = qobject_cast<QAbstractButton*>(w)) {
+            auto* tb = qobject_cast<QToolButton*>(w);
+            const QString t = b->text().remove('&').trimmed();
+            if (!t.isEmpty() && !(tb && tb->defaultAction()))
+                items.append({b, "Button", t, win});
+        }
+    }
+    return items;
+}
+
+QString elementText(QObject* o)
+{
+    if (auto* a = qobject_cast<QAction*>(o)) return a->text().remove('&').trimmed();
+    if (auto* b = qobject_cast<QAbstractButton*>(o)) return b->text().remove('&').trimmed();
+    if (auto* w = qobject_cast<QWidget*>(o)) return w->windowTitle();
+    return QString();
+}
+
+QString chain(QObject* o)
+{
+    QStringList parts;
+    while (o) {
+        parts.prepend(QString("%1[%2]").arg(QString::fromLatin1(o->metaObject()->className()),
+                                            o->objectName()));
+        o = o->isWidgetType() ? static_cast<QObject*>(static_cast<QWidget*>(o)->parentWidget())
+                              : o->parent();
+    }
+    return parts.join(" > ");
+}
+
+QString pct(int n, int total)
+{
+    return total ? QString::number(100.0 * n / total, 'f', 1) : QString("0");
+}
+
+} // namespace
+
+// ===================== Аудит покрытия =====================
+bool HelpAudit::run(const HelpManager& hm, const QString& csvPath, QString* summary)
+{
+    QHelpEngine* engine = hm.engine();
+    if (!engine) return false;
+
+    QDir().mkpath(QFileInfo(csvPath).absolutePath());
+    QFile f(csvPath);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) return false;
+    QTextStream out(&f);
+    out.setCodec("UTF-8");
+    out.setGenerateByteOrderMark(true);   // Excel откроет в UTF-8
+    out << "Type;Class;ObjectName;Text;Window;Status;Key;Page;PageExists\n";
+
+    const QList<Item> items = collectItems();
+    int direct = 0, inherited = 0, none = 0;
+
+    for (const Item& it : items) {
+        const HelpResolve r = hm.resolve(it.obj);
+        QString status = "NONE";
+        if (r.hit == HelpHit::Direct)         { status = "DIRECT";    ++direct; }
+        else if (r.hit == HelpHit::Inherited) { status = "INHERITED"; ++inherited; }
+        else ++none;
+
+        QString exists;
+        if (!r.page.isEmpty())
+            exists = engine->findFile(hm.pageUrl(r.page)).isValid() ? "yes" : "NO";
+
+        out << it.type << ';'
+            << csv(QString::fromLatin1(it.obj->metaObject()->className())) << ';'
+            << csv(it.obj->objectName()) << ';' << csv(it.text) << ';'
+            << csv(it.window) << ';' << status << ';'
+            << csv(r.matchedKey) << ';' << csv(r.page) << ';' << exists << '\n';
+    }
+
+    // ссылки карты на несуществующие страницы
+    QSet<QString> referenced;
+    int brokenMap = 0;
+    const auto& map = hm.helpMap();
+    for (auto it = map.begin(); it != map.end(); ++it) {
+        const QUrl u = hm.pageUrl(it.value());
+        referenced.insert(u.path());
+        if (!engine->findFile(u).isValid()) {
+            ++brokenMap;
+            out << "BROKEN_LINK;;;" << csv(it.key()) << ";;;" << csv(it.key())
+                << ';' << csv(it.value()) << ";NO\n";
+        }
+    }
+
+    // страницы qch, на которые не ссылается ни один ключ
+    int orphans = 0;
+    const QList<QUrl> files = engine->files(hm.helpNamespace(), QStringList(), "html");
+    for (const QUrl& u : files) {
+        if (!u.path().endsWith("_print.html") || referenced.contains(u.path())) continue;
+        ++orphans;
+        out << "ORPHAN_PAGE;;;;;;;" << csv(u.path()) << ";yes\n";
+    }
+    f.close();
+
+    const int total = items.size();
+    const QString s = QString::fromUtf8(
+        "Элементов проверено: %1\n"
+        "Прямое попадание: %2 (%3%)\n"
+        "Через иерархию: %4 (%5%)\n"
+        "Не покрыто: %6 (%7%)\n"
+        "Битых ссылок в карте: %8\n"
+        "Страниц без ссылок из карты: %9\n"
+        "Файл: %10")
+        .arg(total).arg(direct).arg(pct(direct, total))
+        .arg(inherited).arg(pct(inherited, total))
+        .arg(none).arg(pct(none, total))
+        .arg(brokenMap).arg(orphans).arg(csvPath);
+
+    qInfo().noquote() << s;
+    if (summary) *summary = s;
+    return true;
+}
+
+void HelpAudit::runInteractive(const HelpManager& hm)
+{
+    const QString path =
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        + "/help/help_audit_"
+        + QDateTime::currentDateTime().toString("yyyyMMdd_HHmmss") + ".csv";
+
+    QString summary;
+    if (run(hm, path, &summary))
+        QMessageBox::information(nullptr, QString::fromUtf8("Аудит справки"), summary);
+    else
+        QMessageBox::warning(nullptr, QString::fromUtf8("Аудит справки"),
+                             QString::fromUtf8("Не удалось выполнить аудит: %1").arg(path));
+}
+
+// ===================== Журнал нажатий F1 =====================
+bool HelpAudit::journalEnabled() { return g_journal; }
+void HelpAudit::setJournalEnabled(bool on) { g_journal = on; }
+
+QString HelpAudit::journalPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+           + "/help/help_f1_log.csv";
+}
+
+void HelpAudit::logPress(const HelpManager& hm, QObject* target, const HelpResolve& r)
+{
+    if (!g_journal || !target) return;
+
+    const QString path = journalPath();
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    const bool isNew = !f.exists() || f.size() == 0;
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Append)) return;
+
+    QTextStream out(&f);
+    out.setCodec("UTF-8");
+    if (isNew) {
+        out.setGenerateByteOrderMark(true);
+        out << "Time;Status;Class;ObjectName;Text;Window;Key;Page;PageExists;Hierarchy\n";
+    }
+
+    const char* status = r.hit == HelpHit::Direct ? "DIRECT"
+                       : r.hit == HelpHit::Inherited ? "INHERITED" : "NONE";
+    const QString page = r.page.isEmpty() ? QString("index_print.html") : r.page;
+    const bool exists = hm.engine() && hm.engine()->findFile(hm.pageUrl(page)).isValid();
+    QWidget* w = qobject_cast<QWidget*>(target);
+
+    out << QDateTime::currentDateTime().toString(Qt::ISODate) << ';' << status << ';'
+        << csv(QString::fromLatin1(target->metaObject()->className())) << ';'
+        << csv(target->objectName()) << ';' << csv(elementText(target)) << ';'
+        << csv(w && w->window() ? w->window()->windowTitle() : QString()) << ';'
+        << csv(r.matchedKey) << ';' << csv(page) << ';'
+        << (exists ? "yes" : "NO") << ';' << csv(chain(target)) << '\n';
+}
+
+QString HelpAudit::journalSummary()
+{
+    QFile f(journalPath());
+    if (!f.open(QIODevice::ReadOnly)) return QString::fromUtf8("Журнал пуст");
+
+    int direct = 0, inherited = 0, none = 0, broken = 0;
+    QTextStream in(&f);
+    in.setCodec("UTF-8");
+    in.readLine();   // заголовок
+    while (!in.atEnd()) {
+        const QStringList c = in.readLine().split(';');
+        if (c.size() < 2) continue;
+        if (c[1] == "DIRECT") ++direct;
+        else if (c[1] == "INHERITED") ++inherited;
+        else ++none;
+        if (c.size() > 8 && c[8] == "NO") ++broken;
+    }
+    const int total = direct + inherited + none;
+    return QString::fromUtf8(
+        "Нажатий F1 в журнале: %1\n"
+        "Прямое попадание: %2 (%3%)\n"
+        "Через иерархию: %4 (%5%)\n"
+        "Запасная страница: %6 (%7%)\n"
+        "Переходов на отсутствующую страницу: %8")
+        .arg(total).arg(direct).arg(pct(direct, total))
+        .arg(inherited).arg(pct(inherited, total))
+        .arg(none).arg(pct(none, total)).arg(broken);
+}
+extra_modules\HelpManager\core\HelpWindow.h
+#ifndef HELPWINDOW_H
+#define HELPWINDOW_H
+
+#include <QDialog>
+#include <QUrl>
+#include <QHelpEngine>
+
+namespace Ui { class HelpWindow; }
+class HelpBrowser;
+
+class HelpWindow : public QDialog {
+    Q_OBJECT
+public:
+    explicit HelpWindow(QHelpEngine* engine, QWidget* parent = nullptr);
+    ~HelpWindow();
+
+    void setSource(const QUrl& url);
+
+private slots:
+    void updateBreadcrumbs(const QUrl& u);
+    void handleAnchorClick(const QUrl& u);
+
+private:
+    Ui::HelpWindow *ui;
+    QHelpEngine *m_helpEngine;
+    HelpBrowser *m_currentBrowser;
+};
+
+#endif
+extra_modules\HelpManager\core\HelpWindow.cpp
+#include "HelpWindow.h"
+#include "ui_HelpDialog.h"
+#include "HelpManager.h"
+
+#include <QVBoxLayout>
+#include <QDesktopServices>
+#include <QLabel>
+#include <QHelpSearchEngine>
+#include <QHelpSearchQueryWidget>
+#include <QHelpSearchResultWidget>
+#include <QHelpContentModel>
+#include <QHelpContentWidget>
+
+HelpWindow::HelpWindow(QHelpEngine* engine, QWidget* parent)
+    : QDialog(parent), ui(new Ui::HelpWindow), m_helpEngine(engine)
+{
+    ui->setupUi(this);
+    setWindowFlags(Qt::Window | Qt::WindowMinimizeButtonHint |
+                   Qt::WindowMaximizeButtonHint | Qt::WindowCloseButtonHint);
+
+    const QString ns = HelpManager::instance().helpNamespace();
+
+    m_currentBrowser = new HelpBrowser(m_helpEngine, this);
+    m_currentBrowser->setSearchPaths({QString("qthelp://%1/doc/").arg(ns)});
+    m_currentBrowser->setOpenLinks(false);
+    ui->browserLayout->addWidget(m_currentBrowser);
+
+    if (!ui->tabContent->layout()) ui->tabContent->setLayout(new QVBoxLayout());
+    ui->tabContent->layout()->setContentsMargins(0, 0, 0, 0);
+    ui->tabContent->layout()->addWidget(m_helpEngine->contentWidget());
+
+    auto* searchEngine = m_helpEngine->searchEngine();
+    ui->searchLayout->addWidget(searchEngine->queryWidget());
+    ui->searchLayout->addWidget(searchEngine->resultWidget());
+
+    connect(ui->actBack,    &QAction::triggered, m_currentBrowser, &HelpBrowser::backward);
+    connect(ui->actForward, &QAction::triggered, m_currentBrowser, &HelpBrowser::forward);
+    connect(ui->actHome,    &QAction::triggered, this, [this, ns]() {
+        setSource(QUrl(QString("qthelp://%1/doc/index_print.html").arg(ns)));
+    });
+
+    connect(m_currentBrowser, &HelpBrowser::anchorClicked,
+            this, &HelpWindow::handleAnchorClick);
+
+    connect(ui->breadcrumbLabel, &QLabel::linkActivated, this, [this](const QString& link) {
+        setSource(QUrl(link));
+    });
+
+    // везде this как контекст: связь рвётся при уничтожении окна,
+    // виджеты движка переживают окно и иначе копили бы связи
+    connect(m_currentBrowser, &HelpBrowser::sourceChanged, this, [this](const QUrl& u) {
+        updateBreadcrumbs(u);
+        QModelIndex idx = m_helpEngine->contentWidget()->indexOf(u);
+        if (idx.isValid()) {
+            m_helpEngine->contentWidget()->setCurrentIndex(idx);
+            m_helpEngine->contentWidget()->scrollTo(idx);
+        }
+        ui->actBack->setEnabled(m_currentBrowser->isBackwardAvailable());
+        ui->actForward->setEnabled(m_currentBrowser->isForwardAvailable());
+    });
+
+    connect(searchEngine->queryWidget(), &QHelpSearchQueryWidget::search,
+            this, [searchEngine]() {
+        searchEngine->search(searchEngine->queryWidget()->searchInput());
+    });
+
+    connect(searchEngine->resultWidget(), &QHelpSearchResultWidget::requestShowLink,
+            this, &HelpWindow::setSource);
+
+    connect(m_helpEngine->contentWidget(), &QHelpContentWidget::clicked,
+            this, [this](const QModelIndex& index) {
+        auto* model = qobject_cast<QHelpContentModel*>(m_helpEngine->contentWidget()->model());
+        if (model) {
+            auto* item = model->contentItemAt(index);
+            if (item && item->url().isValid()) setSource(item->url());
+        }
+    });
+}
+
+HelpWindow::~HelpWindow()
+{
+    // виджеты принадлежат движку и должны пережить окно
+    if (m_helpEngine) {
+        if (auto* cw = m_helpEngine->contentWidget()) {
+            cw->disconnect(this);
+            cw->setParent(nullptr);
+        }
+        if (auto* se = m_helpEngine->searchEngine()) {
+            se->disconnect(this);
+            if (se->queryWidget()) {
+                se->queryWidget()->disconnect(this);
+                se->queryWidget()->setParent(nullptr);
+            }
+            if (se->resultWidget()) {
+                se->resultWidget()->disconnect(this);
+                se->resultWidget()->setParent(nullptr);
+            }
+        }
+    }
+    delete ui;
+}
+
+void HelpWindow::setSource(const QUrl& url)
+{
+    QUrl targetUrl = url;
+    QString path = targetUrl.path();
+    if (path.endsWith(".html") && !path.endsWith("_print.html")) {
+        path = path.left(path.size() - 5) + "_print.html";
+        targetUrl.setPath(path);
+    }
+    m_currentBrowser->setSource(targetUrl);
+}
+
+void HelpWindow::handleAnchorClick(const QUrl& u)
+{
+    if (u.scheme() == "qthelp") setSource(u);
+    else QDesktopServices::openUrl(u);
+}
+
+void HelpWindow::updateBreadcrumbs(const QUrl& u)
+{
+    auto* model = qobject_cast<QHelpContentModel*>(m_helpEngine->contentWidget()->model());
+    if (!model) return;
+
+    QModelIndex idx = m_helpEngine->contentWidget()->indexOf(u);
+    QStringList path;
+    bool isCurrent = true;
+
+    while (idx.isValid()) {
+        if (auto* item = model->contentItemAt(idx)) {
+            if (isCurrent) {
+                path.prepend(QString("<b>%1</b>").arg(item->title()));
+                isCurrent = false;
+            } else {
+                path.prepend(QString("<a href=\"%1\" style=\"text-decoration:none; color:#0055aa;\">%2</a>")
+                                 .arg(item->url().toString(), item->title()));
+            }
+        }
+        idx = idx.parent();
+    }
+    ui->breadcrumbLabel->setText(path.isEmpty()
+        ? QString::fromUtf8("Справка")
+        : path.join(" <span style='color:#999;'>▶</span> "));
+}
+extra_modules\HelpManager\core\HelpDialog.ui
+Если у вас есть свой оригинал, оставьте его. Этот файл восстановлен по именам виджетов из кода.
+<?xml version="1.0" encoding="UTF-8"?>
+<ui version="4.0">
+ <class>HelpWindow</class>
+ <widget class="QDialog" name="HelpWindow">
+  <property name="geometry">
+   <rect><x>0</x><y>0</y><width>1000</width><height>680</height></rect>
+  </property>
+  <property name="windowTitle">
+   <string>Справка</string>
+  </property>
+  <layout class="QVBoxLayout" name="mainLayout">
+   <item>
+    <widget class="QToolBar" name="toolBar">
+     <addaction name="actBack"/>
+     <addaction name="actForward"/>
+     <addaction name="actHome"/>
+    </widget>
+   </item>
+   <item>
+    <widget class="QLabel" name="breadcrumbLabel">
+     <property name="text">
+      <string>Справка</string>
+     </property>
+     <property name="textFormat">
+      <enum>Qt::RichText</enum>
+     </property>
+    </widget>
+   </item>
+   <item>
+    <widget class="QSplitter" name="splitter">
+     <property name="orientation">
+      <enum>Qt::Horizontal</enum>
+     </property>
+     <widget class="QTabWidget" name="tabWidget">
+      <property name="currentIndex">
+       <number>0</number>
+      </property>
+      <widget class="QWidget" name="tabContent">
+       <attribute name="title">
+        <string>Содержание</string>
+       </attribute>
+      </widget>
+      <widget class="QWidget" name="tabSearch">
+       <attribute name="title">
+        <string>Поиск</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="searchLayout"/>
+      </widget>
+     </widget>
+     <widget class="QWidget" name="browserContainer">
+      <layout class="QVBoxLayout" name="browserLayout">
+       <property name="leftMargin"><number>0</number></property>
+       <property name="topMargin"><number>0</number></property>
+       <property name="rightMargin"><number>0</number></property>
+       <property name="bottomMargin"><number>0</number></property>
+      </layout>
+     </widget>
+    </widget>
+   </item>
+  </layout>
+  <action name="actBack">
+   <property name="text"><string>Назад</string></property>
+   <property name="enabled"><bool>false</bool></property>
+  </action>
+  <action name="actForward">
+   <property name="text"><string>Вперёд</string></property>
+   <property name="enabled"><bool>false</bool></property>
+  </action>
+  <action name="actHome">
+   <property name="text"><string>Домой</string></property>
+  </action>
+ </widget>
+ <resources/>
+ <connections/>
+</ui>
+extra_modules\HelpManager\plugin_geo\HelpModuleCreator.h
+#ifndef HELPMODULECREATOR_H
+#define HELPMODULECREATOR_H
+
+#include "GeoManagerInterface.h"
+
+class HelpModuleCreator : public QObject, public IGeoModuleCreator
+{
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID "ru.tonipi.GeoScheme")
+    Q_INTERFACES(IGeoModuleCreator)
+
+public:
+    QList<IGeoModuleInfo *> create() override;
+};
+
+#endif // HELPMODULECREATOR_H
+extra_modules\HelpManager\plugin_geo\HelpModuleCreator.cpp
+#include "HelpModuleCreator.h"
+#include "HelpManager.h"
+
+QList<IGeoModuleInfo *> HelpModuleCreator::create()
+{
+    HelpManager::instance().startDefault(":/Doc/Doc/help_map.json");
+    return QList<IGeoModuleInfo *>();
+}
+extra_modules\HelpManager\plugin_sbo\SboHelpCreator.h
+#ifndef SBOHELPCREATOR_H
+#define SBOHELPCREATOR_H
+
+#include "ManagerInterface.h"
+
+class SboHelpCreator : public QObject, public ISboModuleCreator
+{
+    Q_OBJECT
+    Q_PLUGIN_METADATA(IID "ru.tonipi.Simbo.ISboModuleCreator/1.0")
+    Q_INTERFACES(ISboModuleCreator)
+
+public:
+    QList<ISboModuleInfo *> create() override;
+};
+
+#endif // SBOHELPCREATOR_H
+extra_modules\HelpManager\plugin_sbo\SboHelpCreator.cpp
+#include "SboHelpCreator.h"
+#include "HelpManager.h"
+
+QList<ISboModuleInfo *> SboHelpCreator::create()
+{
+    HelpManager::instance().startDefault(":/Doc/help_map.json");
+    return QList<ISboModuleInfo *>();
+}
+
+Геосхема
+C:\project\GeoScheme\src\ExtraModulesConfig\CMakeLists.txt
+# Параметры модулей из extra_modules для Геосхемы.
+# Расположение: GeoScheme/src/ExtraModulesConfig
+
+get_filename_component(GEO_ROOT     "${CMAKE_CURRENT_LIST_DIR}/../.."    ABSOLUTE)  # C:/project/GeoScheme
+get_filename_component(PROJECT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)  # C:/project
+get_filename_component(SRC_DIR      "${CMAKE_CURRENT_LIST_DIR}/.."       ABSOLUTE)  # C:/project/GeoScheme/src
+
+set(EXTRA_LOCAL "${SRC_DIR}/extra_modules")
+set(EXTRA_SRC   "${PROJECT_ROOT}/extra/extra_modules")
+
+# ---- синхронизация копии с общим репозиторием (по умолчанию выключена) ----
+option(SYNC_EXTRA_MODULES "Overwrite local extra_modules with C:/project/extra/extra_modules" OFF)
+
+function(sync_extra_modules src dst)
+    if(NOT EXISTS "${src}/add_extra_modules.cmake")
+        message(WARNING "sync_extra_modules: source not found: ${src}")
+        return()
+    endif()
+    message(STATUS "sync_extra_modules: ${src} -> ${dst}")
+    execute_process(COMMAND ${CMAKE_COMMAND} -E copy_directory "${src}" "${dst}")
+endfunction()
+
+if(SYNC_EXTRA_MODULES)
+    sync_extra_modules("${EXTRA_SRC}" "${EXTRA_LOCAL}")
+endif()
+
+if(NOT EXISTS "${EXTRA_LOCAL}/add_extra_modules.cmake")
+    message(FATAL_ERROR "extra_modules not found: ${EXTRA_LOCAL}\n"
+                        "Clone it or run cmake with -DSYNC_EXTRA_MODULES=ON")
+endif()
+set(EXTRA_MODULES_DIR "${EXTRA_LOCAL}")
+
+# ---- HelpManager ----
+option(GEOSCHEME_BUILD_CH_HELP "Build help.qch (qhp -> qch) and install it" ON)
+
+set(HELPMANAGER_QHP ${PROJECT_ROOT}/extra/html/Geo/help.qhp)
+if(GEOSCHEME_BUILD_CH_HELP AND NOT EXISTS "${HELPMANAGER_QHP}")
+    message(WARNING "help.qhp not found, help.qch will not be generated (prebuilt doc/help.qch is used if present)")
+    set(HELPMANAGER_BUILD_QCH OFF)
+else()
+    set(HELPMANAGER_BUILD_QCH ${GEOSCHEME_BUILD_CH_HELP})
+endif()
+
+set(HELPMANAGER_PRODUCT     GEO)
+set(HELPMANAGER_DOC_DIR     ${PROJECT_ROOT}/doc)
+set(HELPMANAGER_QRC         ${SRC_DIR}/HelpManager/Doc_Resurces.qrc)
+set(HELPMANAGER_INCLUDES    ${GEO_ROOT}/include
+                            ${GEO_ROOT}/include/GeoProjectData
+                            ${GEO_ROOT}/include/GeoSchemeManager)
+set(HELPMANAGER_LIBS        GeoProjectData)
+set(HELPMANAGER_OUTPUT_DIR  ${CMAKE_BINARY_DIR}/bin/gsmodules)
+set(HELPMANAGER_INSTALL_DIR ${CMAKE_INSTALL_BINDIR}/gsmodules)
+
+include(${EXTRA_MODULES_DIR}/add_extra_modules.cmake)
+Корневой CMakeLists.txt Геосхемы
+Удалите add_subdirectory(HelpManager). Вставьте после find_package(Qt5 ...) и после цели GeoProjectData:
+add_subdirectory(ExtraModulesConfig)
+Основной install справки (замена прежнему install(FILES ... help)):
+set(GEO_HELP_FILES
+    ${CMAKE_CURRENT_SOURCE_DIR}/../doc/GeoSchemeManual.pdf
+    ${CMAKE_CURRENT_SOURCE_DIR}/../doc/GSLastUpdates.pdf
+    ${CMAKE_CURRENT_SOURCE_DIR}/../doc/Tutorial.pdf)
+
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/../doc/help.qch)
+    list(APPEND GEO_HELP_FILES ${CMAKE_CURRENT_SOURCE_DIR}/../doc/help.qch)
+endif()
+
+install(FILES ${GEO_HELP_FILES}
+        DESTINATION ${CMAKE_INSTALL_BINDIR}/help)
+C:\project\GeoScheme\src\HelpManager\Doc_Resurces.qrc
+В этой папке остаются только этот файл и Doc\help_map.json, всё остальное удалите. Блок переводов оставьте как был.
+<RCC>
+    <qresource prefix="/Doc">
+        <file>Doc/help_map.json</file>
+    </qresource>
+    <!-- переводы :/Translations/qt_help_ru.qm и qtbase_ru.qm - как были -->
+</RCC>
+windows_install.cmake Геосхемы
+function(install_help INSTALLATION_DIRECTORY)
+    set(HELP_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../doc")
+
+    set(HELP_FILES
+        "${HELP_DIRECTORY}/GeoSchemeManual.pdf"
+        "${HELP_DIRECTORY}/GSLastUpdates.pdf"
+        "${HELP_DIRECTORY}/Tutorial.pdf"
+    )
+
+    # qch ставится, только если он есть
+    if(EXISTS "${HELP_DIRECTORY}/help.qch")
+        list(APPEND HELP_FILES "${HELP_DIRECTORY}/help.qch")
+    endif()
+
+    install(FILES ${HELP_FILES}
+            DESTINATION "${INSTALLATION_DIRECTORY}/help")
+endfunction()
+
+Техсхема
+C:\project\Txc_Work\ExtraModulesConfig\CMakeLists.txt
+# Параметры модулей из extra_modules для Техсхемы.
+# Расположение: Txc_Work/ExtraModulesConfig
+
+get_filename_component(TEC_ROOT     "${CMAKE_CURRENT_LIST_DIR}/.."    ABSOLUTE)  # C:/project/Txc_Work
+get_filename_component(PROJECT_ROOT "${CMAKE_CURRENT_LIST_DIR}/../.." ABSOLUTE)  # C:/project
+
+set(EXTRA_LOCAL "${TEC_ROOT}/extra_modules")
+set(EXTRA_SRC   "${PROJECT_ROOT}/extra/extra_modules")
+
+option(SYNC_EXTRA_MODULES "Overwrite local extra_modules with C:/project/extra/extra_modules" OFF)
+
+function(sync_extra_modules src dst)
+    if(NOT EXISTS "${src}/add_extra_modules.cmake")
+        message(WARNING "sync_extra_modules: source not found: ${src}")
+        return()
+    endif()
+    message(STATUS "sync_extra_modules: ${src} -> ${dst}")
+    execute_process(COMMAND ${CMAKE_COMMAND} -E copy_directory "${src}" "${dst}")
+endfunction()
+
+if(SYNC_EXTRA_MODULES)
+    sync_extra_modules("${EXTRA_SRC}" "${EXTRA_LOCAL}")
+endif()
+
+if(NOT EXISTS "${EXTRA_LOCAL}/add_extra_modules.cmake")
+    message(FATAL_ERROR "extra_modules not found: ${EXTRA_LOCAL}\n"
+                        "Clone it or run cmake with -DSYNC_EXTRA_MODULES=ON")
+endif()
+set(EXTRA_MODULES_DIR "${EXTRA_LOCAL}")
+
+# ---- HelpManager ----
+option(TECSCHEME_BUILD_CH_HELP "Build help.qch (qhp -> qch) and install it" ON)
+
+set(HELPMANAGER_QHP ${PROJECT_ROOT}/extra/html/Tec/help.qhp)
+if(TECSCHEME_BUILD_CH_HELP AND NOT EXISTS "${HELPMANAGER_QHP}")
+    message(WARNING "help.qhp not found, help.qch will not be generated")
+    set(HELPMANAGER_BUILD_QCH OFF)
+else()
+    set(HELPMANAGER_BUILD_QCH ${TECSCHEME_BUILD_CH_HELP})
+endif()
+
+set(HELPMANAGER_PRODUCT     SBO)
+set(HELPMANAGER_DOC_DIR     ${TEC_ROOT}/SimboMPI/doc/help)
+set(HELPMANAGER_QRC         <путь к Doc_Resurces.qrc Техсхемы>)
+set(HELPMANAGER_INCLUDES    <каталог с ManagerInterface.h>)
+set(HELPMANAGER_OUTPUT_DIR  <папка плагинов в сборке>)
+set(HELPMANAGER_INSTALL_DIR <папка плагинов при установке>)
+
+include(${EXTRA_MODULES_DIR}/add_extra_modules.cmake)
+Корневой CMakeLists.txt Техсхемы
+TECSCHEME_CLUSTER_VERSION должна быть задана выше этой строки:
+add_subdirectory(ExtraModulesConfig)
+Doc_Resurces.qrc Техсхемы (рядом с help_map.json)
+<RCC>
+    <qresource prefix="/Doc">
+        <file>help_map.json</file>
+    </qresource>
+    <!-- переводы :/Translations/qt_help_ru.qm и qtbase_ru.qm при необходимости -->
+</RCC>
+Install Техсхемы, Windows-ветка
+set(HELP_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/SimboMPI/doc/help")
+install(FILES
+    "${HELP_DIRECTORY}/course.pdf"
+    "${HELP_DIRECTORY}/keywords.pdf"
+    "${HELP_DIRECTORY}/keywords_en.pdf"
+    "${HELP_DIRECTORY}/manual.pdf"
+    "${HELP_DIRECTORY}/manual_petrel.pdf"
+    DESTINATION "${TEC_OFFICE_INSTALL_DIR}/help")
+if(EXISTS "${HELP_DIRECTORY}/help.qch")
+    install(FILES "${HELP_DIRECTORY}/help.qch"
+            DESTINATION "${TEC_OFFICE_INSTALL_DIR}/help")
+endif()
+Install Техсхемы, Linux-ветка
+Рядом с остальными PDF, под if (NOT TECSCHEME_CLUSTER_VERSION):
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/SimboMPI/doc/help/help.qch")
+    install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/SimboMPI/doc/help/help.qch"
+            DESTINATION "${tec_office_dest}/help/")
+endif()
+
+Прочее
+.gitignore обоих продуктов
+*.qch
+!doc/help.qch
+!SimboMPI/doc/help/help.qch
+Готовые help.qch нужно закоммитить, иначе без доступа к extra справки в сборке не будет.
+main() обоих продуктов, до загрузки плагинов
+QCoreApplication::setApplicationName("GeoScheme");   // у Техсхемы "TecScheme"
+Порядок запуска
+	1.	Скопируйте C:\project\extra\extra_modules в GeoScheme\src\extra_modules и Txc_Work\extra_modules.
+	2.	Удалите старые C:\project\extra\HelpManager, C:\project\extra\add_extra_modules.cmake и содержимое GeoScheme\src\HelpManager, кроме Doc_Resurces.qrc и Doc\help_map.json.
+	3.	В каталоге сборки удалите CMakeCache.txt, _deps и HelpManager_autogen.
+	4.	Обновить копии из общей папки можно командой cmake -DSYNC_EXTRA_MODULES=ON. После обновления верните OFF, иначе каждая конфигурация будет перезаписывать копию.
+	5.	Найдите GeoManagerInterface.h командой dir /s /b GeoManagerInterface.h в C:\project\GeoScheme. Если он вне GeoScheme\include и его подпапок, поправьте HELPMANAGER_INCLUDES.
