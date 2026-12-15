@@ -1,9 +1,9 @@
- Р­С‚Рѕ РѕРґРёРЅ Рё С‚РѕС‚ Р¶Рµ С„Р°Р№Р» РґР»СЏ РѕР±РѕРёС… РїСЂРѕРґСѓРєС‚РѕРІ, РѕС‚РґРµР»СЊРЅРѕР№ РІРµСЂСЃРёРё РґР»СЏ РўРµС…СЃС…РµРјС‹ РЅРµ РЅСѓР¶РЅРѕ. РџРѕР»РѕР¶РёС‚Рµ РµРіРѕ РІ C:\project\extra\extra_modules\HelpCore Рё СЃРєРѕРїРёСЂСѓР№С‚Рµ РІ РѕР±Рµ РєРѕРїРёРё (GeoScheme\src\extra_modules\HelpCore Рё Txc_Work\extra_modules\HelpCore). РЎР±РѕСЂРєСѓ СЏ РЅРµ РїСЂРѕРІРµСЂСЏР».
-РџСЂРё СЃРІРµСЂРєРµ СЃ РІР°С€РёРј РІР°СЂРёР°РЅС‚РѕРј СЏ РёСЃРїСЂР°РІРёР» С‡РµС‚С‹СЂРµ РјРµСЃС‚Р°, РіРґРµ РїСЂРё РєРѕРїРёСЂРѕРІР°РЅРёРё РёР»Рё РІ РѕСЂРёРіРёРЅР°Р»Рµ Р±С‹Р»Р° РѕС€РёР±РєР°:
-	вЂў	setMapResourse: РѕРЅ Р·Р°РїРёСЃС‹РІР°Р» РїСѓС‚СЊ РІ m_cfgPath, Р° РЅРµ РІ РєР°СЂС‚Сѓ. РўРµРїРµСЂСЊ РјРµС‚РѕРґ РЅР°Р·С‹РІР°РµС‚СЃСЏ setMapResource Рё РїРёС€РµС‚ РІ m_mapResource.
-	вЂў	Р‘Р°Р·Р° РґРІРёР¶РєР°: С„Р°Р№Р» РЅР°Р·С‹РІР°Р»СЃСЏ help_engine.qch. РўРµРїРµСЂСЊ .qhc, С‡С‚РѕР±С‹ РµРіРѕ РЅРµ РїСѓС‚Р°Р»Рё СЃ Р°СЂС…РёРІРѕРј РґРѕРєСѓРјРµРЅС‚Р°С†РёРё.
-	вЂў	loadSitemap(): РїСѓС‚СЊ Р±РѕР»СЊС€Рµ РЅРµ Р·Р°С€РёС‚, Р±РµСЂС‘С‚СЃСЏ РёР· m_mapResource (РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ :/Doc/Doc/help_map.json). Р”РѕР±Р°РІР»РµРЅС‹ СЃРЅСЏС‚РёРµ BOM Рё РІС‹РІРѕРґ РѕС€РёР±РєРё СЂР°Р·Р±РѕСЂР°.
-	вЂў	eventFilter: РІ РІР°С€РµРј С‚РµРєСЃС‚Рµ РїРѕС‚РµСЂСЏР»РѕСЃСЊ РѕР±СЉСЏРІР»РµРЅРёРµ widgetAtMouse, РѕРЅРѕ РІРѕР·РІСЂР°С‰РµРЅРѕ.
+Это один и тот же файл для обоих продуктов, отдельной версии для Техсхемы не нужно. Положите его в C:\project\extra\extra_modules\HelpCore и скопируйте в обе копии (GeoScheme\src\extra_modules\HelpCore и Txc_Work\extra_modules\HelpCore). Сборку я не проверял.
+При сверке с вашим вариантом я исправил четыре места, где при копировании или в оригинале была ошибка:
+	•	setMapResourse: он записывал путь в m_cfgPath, а не в карту. Теперь метод называется setMapResource и пишет в m_mapResource.
+	•	База движка: файл назывался help_engine.qch. Теперь .qhc, чтобы его не путали с архивом документации.
+	•	loadSitemap(): путь больше не зашит, берётся из m_mapResource (по умолчанию :/Doc/Doc/help_map.json). Добавлены снятие BOM и вывод ошибки разбора.
+	•	eventFilter: в вашем тексте потерялось объявление widgetAtMouse, оно возвращено.
 HelpCore\HelpManager.h
 #ifndef HELPMANAGER_H
 #define HELPMANAGER_H
@@ -26,8 +26,8 @@ class HelpDialog;
 enum class HelpHit { Direct, Inherited, None };
 
 struct HelpResolve {
-    QString page;        // РЅР°Р№РґРµРЅРЅР°СЏ СЃС‚СЂР°РЅРёС†Р° (РїСѓСЃС‚Рѕ, РµСЃР»Рё РЅРµ РЅР°Р№РґРµРЅР°)
-    QString matchedKey;  // РєР»СЋС‡ РёР· help_map.json
+    QString page;        // найденная страница (пусто, если не найдена)
+    QString matchedKey;  // ключ из help_map.json
     HelpHit hit = HelpHit::None;
 };
 
@@ -59,7 +59,7 @@ public:
     void setMapResource(const QString& resourcePath);
     void initialize();
 
-    // РґР»СЏ Р°СѓРґРёС‚Р°
+    // для аудита
     QString helpNamespace() const { return m_namespace; }
     QHelpEngine* engine() const { return m_helpEngine; }
     const QMap<QString, QString>& helpMap() const { return m_helpMap; }
@@ -137,21 +137,21 @@ void HelpManager::initialize()
         qtTranslator.load("qt_help_ru.qm", translationsPath))
         qApp->installTranslator(&qtTranslator);
 
-    loadSitemap();      // РєР°СЂС‚Р° РЅРµ Р·Р°РІРёСЃРёС‚ РѕС‚ qch
+    loadSitemap();      // карта не зависит от qch
 
     if (!QFile::exists(m_qchPath)) {
         qWarning() << "HelpManager: help.qch not found:" << m_qchPath;
         return;
     }
 
-    // РїСЂРѕСЃС‚СЂР°РЅСЃС‚РІРѕ РёРјС‘РЅ Р·Р°РїРёСЃР°РЅРѕ РІ СЃР°РјРѕРј qch (С‚РµРі <namespace> РІ help.qhp)
+    // пространство имён записано в самом qch (тег <namespace> в help.qhp)
     m_namespace = QHelpEngineCore::namespaceName(m_qchPath);
     if (m_namespace.isEmpty()) {
         qWarning() << "HelpManager: cannot read namespace from:" << m_qchPath;
         return;
     }
 
-    // .qhc - СЃРѕР±СЃС‚РІРµРЅРЅР°СЏ Р±Р°Р·Р° РґРІРёР¶РєР° (СЂРµРіРёСЃС‚СЂР°С†РёРё Рё РёРЅРґРµРєСЃ РїРѕРёСЃРєР°), РЅРµ qch
+    // .qhc - собственная база движка (регистрации и индекс поиска), не qch
     const QString dataDir =
         QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) + "/help";
     QDir().mkpath(dataDir);
@@ -166,7 +166,7 @@ void HelpManager::initialize()
         m_helpEngine->setupData();
     }
 
-    // РїСѓС‚СЊ Рє qch РјРѕРі РёР·РјРµРЅРёС‚СЊСЃСЏ РјРµР¶РґСѓ СЃР±РѕСЂРєР°РјРё - СЂРµРіРёСЃС‚СЂРёСЂСѓРµРј Р·Р°РЅРѕРІРѕ
+    // путь к qch мог измениться между сборками - регистрируем заново
     if (m_helpEngine->registeredDocumentations().contains(m_namespace))
         m_helpEngine->unregisterDocumentation(m_namespace);
     if (!m_helpEngine->registerDocumentation(m_qchPath))
@@ -180,7 +180,7 @@ void HelpManager::initialize()
 
 QUrl HelpManager::pageUrl(const QString& page) const
 {
-    // СЏРєРѕСЂСЊ (#...) РѕС‚РґРµР»СЏРµРј РґРѕ РїРѕРґРјРµРЅС‹ РёРјРµРЅРё С„Р°Р№Р»Р°
+    // якорь (#...) отделяем до подмены имени файла
     const QUrl src(page, QUrl::TolerantMode);
     QString file = src.path();
     if (!file.endsWith("_print.html"))
@@ -217,14 +217,14 @@ void HelpManager::openHelp(const QString& urlSource)
     m_helpDialog->setSource(url);
 }
 
-// Р•РґРёРЅР°СЏ Р»РѕРіРёРєР° РїРѕРёСЃРєР° СЃС‚СЂР°РЅРёС†С‹: РЅР° РЅРµР№ СЂР°Р±РѕС‚Р°СЋС‚ Рё F1, Рё Р°СѓРґРёС‚
+// Единая логика поиска страницы: на ней работают и F1, и аудит
 HelpResolve HelpManager::resolve(QObject* obj) const
 {
     HelpResolve r;
     int level = 0;
 
     for (QObject* cur = obj; cur; ++level) {
-        // direct=true: РєР»СЋС‡ РѕС‚РЅРѕСЃРёС‚СЃСЏ РёРјРµРЅРЅРѕ Рє СЃР°РјРѕРјСѓ СЌР»РµРјРµРЅС‚Сѓ
+        // direct=true: ключ относится именно к самому элементу
         auto found = [&](const QString& key, bool direct) -> bool {
             if (key.isEmpty() || !m_helpMap.contains(key)) return false;
             r.page = m_helpMap.value(key);
@@ -271,7 +271,7 @@ void HelpManager::showHelpForObject(QObject* obj)
 {
     if (!obj) return;
     const HelpResolve r = resolve(obj);
-    HelpAudit::logPress(*this, obj, r);   // РїРёС€РµС‚ РІ Р¶СѓСЂРЅР°Р», РµСЃР»Рё РѕРЅ РІРєР»СЋС‡С‘РЅ
+    HelpAudit::logPress(*this, obj, r);   // пишет в журнал, если он включён
     openHelp(r.page.isEmpty() ? QString("index_print.html") : r.page);
 }
 
@@ -308,19 +308,19 @@ bool HelpManager::eventFilter(QObject* obj, QEvent* event)
         const bool ctrlShift = (ke->modifiers() & Qt::ControlModifier) &&
                                (ke->modifiers() & Qt::ShiftModifier);
 
-        // Ctrl+Shift+F1: Р°СѓРґРёС‚ РїРѕРєСЂС‹С‚РёСЏ
+        // Ctrl+Shift+F1: аудит покрытия
         if (ke->key() == Qt::Key_F1 && ctrlShift) {
             HelpAudit::runInteractive(*this);
             return true;
         }
 
-        // Ctrl+Shift+F2: РІРєР»СЋС‡РёС‚СЊ/РІС‹РєР»СЋС‡РёС‚СЊ Р¶СѓСЂРЅР°Р» РЅР°Р¶Р°С‚РёР№ F1
+        // Ctrl+Shift+F2: включить/выключить журнал нажатий F1
         if (ke->key() == Qt::Key_F2 && ctrlShift) {
             const bool on = !HelpAudit::journalEnabled();
             HelpAudit::setJournalEnabled(on);
-            QMessageBox::information(nullptr, QString::fromUtf8("Р–СѓСЂРЅР°Р» F1"),
-                on ? QString::fromUtf8("Р–СѓСЂРЅР°Р» РІРєР»СЋС‡С‘РЅ:\n") + HelpAudit::journalPath()
-                   : QString::fromUtf8("Р–СѓСЂРЅР°Р» РІС‹РєР»СЋС‡РµРЅ.\n\n") + HelpAudit::journalSummary());
+            QMessageBox::information(nullptr, QString::fromUtf8("Журнал F1"),
+                on ? QString::fromUtf8("Журнал включён:\n") + HelpAudit::journalPath()
+                   : QString::fromUtf8("Журнал выключен.\n\n") + HelpAudit::journalSummary());
             return true;
         }
 
@@ -387,25 +387,25 @@ void HelpManager::loadSitemap()
     for (auto it = mapObj.begin(); it != mapObj.end(); ++it)
         m_helpMap.insert(it.key(), it.value().toString());
 }
-Р§С‚Рѕ РїСЂРѕРІРµСЂРёС‚СЊ
-	1.	HelpDialog. РљРѕРЅСЃС‚СЂСѓРєС‚РѕСЂ Сѓ РІР°СЃ HelpDialog(QPointer<QHelpEngine>, const QString&, QWidget*). Р’С‹Р·РѕРІ new HelpDialog(m_helpEngine, m_cfgPath, parent) СЃ РЅРёРј СЃРѕРІРјРµСЃС‚РёРј.
-	2.	HelpAudit.cpp. Р”РѕР»Р¶РµРЅ РІРєР»СЋС‡Р°С‚СЊ HelpDialog.h Рё РёСЃРїРѕР»СЊР·РѕРІР°С‚СЊ qobject_cast<HelpDialog*>, РЅРµ HelpWindow.
-	3.	РљР°СЂС‚Р° РІ РўРµС…СЃС…РµРјРµ. Р’ qrc РЅСѓР¶РµРЅ prefix="/Doc" Рё <file>Doc/help_map.json</file>, С‚РѕРіРґР° РїСѓС‚СЊ РїРѕ СѓРјРѕР»С‡Р°РЅРёСЋ РїРѕРґРѕР№РґС‘С‚. РРЅР°С‡Рµ РІС‹Р·РѕРІРёС‚Рµ setMapResource(...) РІ HelpModule::start() РґРѕ initialize().
-	4.	РљРѕРїРёРё. РџСЂРѕРІРµСЂСЊС‚Рµ, С‡С‚Рѕ С„Р°Р№Р»С‹ РёРґРµРЅС‚РёС‡РЅС‹ РІРѕ РІСЃРµС… С‚СЂС‘С… РїР°РїРєР°С…: fc РґР»СЏ HelpManager.h, HelpManager.cpp Рё HelpAudit.cpp.
-	5.	РџРµСЂРµРґ РїРµСЂРµСЃР±РѕСЂРєРѕР№ СѓРґР°Р»РёС‚Рµ *_autogen Рё HelpCore_build.
+Что проверить
+	1.	HelpDialog. Конструктор у вас HelpDialog(QPointer<QHelpEngine>, const QString&, QWidget*). Вызов new HelpDialog(m_helpEngine, m_cfgPath, parent) с ним совместим.
+	2.	HelpAudit.cpp. Должен включать HelpDialog.h и использовать qobject_cast<HelpDialog*>, не HelpWindow.
+	3.	Карта в Техсхеме. В qrc нужен prefix="/Doc" и <file>Doc/help_map.json</file>, тогда путь по умолчанию подойдёт. Иначе вызовите setMapResource(...) в HelpModule::start() до initialize().
+	4.	Копии. Проверьте, что файлы идентичны во всех трёх папках: fc для HelpManager.h, HelpManager.cpp и HelpAudit.cpp.
+	5.	Перед пересборкой удалите *_autogen и HelpCore_build.
 
 
 
 
-РќРёР¶Рµ РІСЃРµ С„Р°Р№Р»С‹ РўРµС…СЃС…РµРјС‹ РІ С„РёРЅР°Р»СЊРЅРѕРј РІРёРґРµ. РЎР±РѕСЂРєСѓ СЏ РЅРµ РїСЂРѕРІРµСЂСЏР». РџРѕРґСЃС‚Р°РІРёС‚СЊ РЅСѓР¶РЅРѕ РѕРґРЅРѕ РјРµСЃС‚Рѕ: РїР°РїРєСѓ РїР»Р°РіРёРЅРѕРІ РїСЂРё СѓСЃС‚Р°РЅРѕРІРєРµ (<...>).
-Р Р°СЃРєР»Р°РґРєР°
+Ниже все файлы Техсхемы в финальном виде. Сборку я не проверял. Подставить нужно одно место: папку плагинов при установке (<...>).
+Раскладка
 C:\project\Txc_Work\extra_modules\HelpCore\
     CMakeLists.txt, HelpManager.h/.cpp, HelpAudit.h/.cpp,
     HelpDialog.h/.cpp/.ui, HelpModule.h
 C:\project\Txc_Work\SimboDataManager\src\HelpManager\
     CMakeLists.txt, build_qch_help.cmake,
     SboHelpCreator.h/.cpp, Doc_Resurces.qrc, Doc\help_map.json
-HelpManager.h/.cpp Р±РµСЂРёС‚Рµ РёР· РјРѕРµРіРѕ РїСЂРµРґС‹РґСѓС‰РµРіРѕ СЃРѕРѕР±С‰РµРЅРёСЏ. HelpAudit.*, HelpDialog.* С‚Рµ Р¶Рµ, С‡С‚Рѕ Сѓ Р“РµРѕСЃС…РµРјС‹ (РІ HelpAudit.cpp РґРѕР»Р¶РµРЅ Р±С‹С‚СЊ #include "HelpDialog.h" Рё qobject_cast<HelpDialog*>).
+HelpManager.h/.cpp берите из моего предыдущего сообщения. HelpAudit.*, HelpDialog.* те же, что у Геосхемы (в HelpAudit.cpp должен быть #include "HelpDialog.h" и qobject_cast<HelpDialog*>).
 
 HelpCore\CMakeLists.txt
 if(TARGET HelpManagerCore)
@@ -482,7 +482,7 @@ public:
 #endif
 
     QString moduleName() override { return "HelpModule"; }
-    QString displayText() override { return QObject::tr("РњРѕРґСѓР»СЊ РґРѕРєСѓРјРµРЅС‚Р°С†РёРё"); }
+    QString displayText() override { return QObject::tr("Модуль документации"); }
 
 private:
     std::unique_ptr<HelpManager> helpManager;
@@ -499,7 +499,7 @@ endif()
 set(PROJ_NAME HelpManager)
 project(${PROJ_NAME})
 
-# РІ РєР»Р°СЃС‚РµСЂРЅРѕР№ РІРµСЂСЃРёРё СЃРїСЂР°РІРєРё РЅРµС‚
+# в кластерной версии справки нет
 if(TECSCHEME_CLUSTER_VERSION)
     return()
 endif()
@@ -547,7 +547,7 @@ endif()
 target_link_libraries(${PROJ_NAME} HelpManagerCore Qt5::Core Qt5::Widgets Qt5::Help)
 target_compile_definitions(${PROJ_NAME} PRIVATE QT_PLUGIN HELP_PRODUCT_SBO)
 
-install(TARGETS ${PROJ_NAME} DESTINATION <РїР°РїРєР° РїР»Р°РіРёРЅРѕРІ РїСЂРё СѓСЃС‚Р°РЅРѕРІРєРµ>)
+install(TARGETS ${PROJ_NAME} DESTINATION <папка плагинов при установке>)
 build_qch_help.cmake
 get_filename_component(_qt_bin "${Qt5Core_DIR}/../../../bin" ABSOLUTE)
 find_program(QHELPGENERATOR_EXE
@@ -563,7 +563,7 @@ if(NOT GEOSCHEME_QHP_FILEPATH OR NOT EXISTS "${GEOSCHEME_QHP_FILEPATH}")
 endif()
 
 set(DOC_QCH "${HELP_DOC_DIR}/help.qch")
-set(HELP_RUN_DIR "${CMAKE_BINARY_DIR}/bin/TecOffice/help")   # СЂСЏРґРѕРј СЃ TecScheme.exe
+set(HELP_RUN_DIR "${CMAKE_BINARY_DIR}/bin/TecOffice/help")   # рядом с TecScheme.exe
 file(MAKE_DIRECTORY "${HELP_DOC_DIR}" "${HELP_RUN_DIR}")
 
 if(NOT TARGET HelpManager_QCH)
@@ -601,7 +601,7 @@ SboHelpCreator.cpp
 QList<ISboModuleInfo *> SboHelpCreator::create()
 {
     auto* module = new HelpModule;
-    module->start();    // РЅРµ Р¶РґС‘Рј run() РѕС‚ РїСЂРёР»РѕР¶РµРЅРёСЏ
+    module->start();    // не ждём run() от приложения
     QList<ISboModuleInfo *> list;
     list << module;
     return list;
@@ -612,10 +612,10 @@ Doc_Resurces.qrc
         <file>Doc/help_map.json</file>
     </qresource>
 </RCC>
-Р¤Р°Р№Р» РєР°СЂС‚С‹: SimboDataManager\src\HelpManager\Doc\help_map.json.
+Файл карты: SimboDataManager\src\HelpManager\Doc\help_map.json.
 
-Install РўРµС…СЃС…РµРјС‹
-Windows-РІРµС‚РєР° (Р±РµР· if(EXISTS): РїСЂРё РєРѕРЅС„РёРіСѓСЂР°С†РёРё С„Р°Р№Р»Р° РµС‰С‘ РЅРµС‚):
+Install Техсхемы
+Windows-ветка (без if(EXISTS): при конфигурации файла ещё нет):
 set(HELP_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/SimboMPI/doc/help")
 install(FILES
     "${HELP_DIRECTORY}/course.pdf"
@@ -625,22 +625,22 @@ install(FILES
     "${HELP_DIRECTORY}/manual_petrel.pdf"
     "${HELP_DIRECTORY}/help.qch"
     DESTINATION "${TEC_OFFICE_INSTALL_DIR}/help")
-Linux-РІРµС‚РєР°, РїРѕРґ if (NOT TECSCHEME_CLUSTER_VERSION):
+Linux-ветка, под if (NOT TECSCHEME_CLUSTER_VERSION):
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/SimboMPI/doc/help/help.qch"
         DESTINATION "${tec_office_dest}/help/")
 
-РџСЂРѕРІРµСЂРёС‚СЊ РїРµСЂРµРґ СЃР±РѕСЂРєРѕР№
-	1.	HelpManager.h/.cpp, HelpAudit.*, HelpDialog.* РѕРґРёРЅР°РєРѕРІС‹ РІ С‚СЂС‘С… РїР°РїРєР°С… HelpCore (fc).
-	2.	Р’РєР»СЋС‡РёС‚Рµ -DTECSCHEME_BUILD_CH_HELP=ON, РёРЅР°С‡Рµ help.qch РЅРµ СЃРѕР·РґР°С‘С‚СЃСЏ, Р° install СѓРїР°РґС‘С‚ РЅР° РѕС‚СЃСѓС‚СЃС‚РІСѓСЋС‰РµРј С„Р°Р№Р»Рµ.
-	3.	РЎСѓС‰РµСЃС‚РІСѓРµС‚ C:\project\extra\html\Tec\help.qhp СЃ С‚РµРіРѕРј <namespace>.
-	4.	РџРѕРґСЃС‚Р°РІР»РµРЅР° РїР°РїРєР° РїР»Р°РіРёРЅРѕРІ РІ install(TARGETS ...).
-	5.	РЈРґР°Р»РёС‚Рµ CMakeCache.txt, HelpCore_build, *_autogen.
+Проверить перед сборкой
+	1.	HelpManager.h/.cpp, HelpAudit.*, HelpDialog.* одинаковы в трёх папках HelpCore (fc).
+	2.	Включите -DTECSCHEME_BUILD_CH_HELP=ON, иначе help.qch не создаётся, а install упадёт на отсутствующем файле.
+	3.	Существует C:\project\extra\html\Tec\help.qhp с тегом <namespace>.
+	4.	Подставлена папка плагинов в install(TARGETS ...).
+	5.	Удалите CMakeCache.txt, HelpCore_build, *_autogen.
 
 
 
-РћСЃС‚Р°Р»РѕСЃСЊ С‚Рѕ, С‡С‚Рѕ РІ РїСЂРѕС€Р»РѕРј СЃРѕРѕР±С‰РµРЅРёРё СЏ РѕС‚РѕСЃР»Р°Р» В«РєР°Рє Сѓ Р“РµРѕСЃС…РµРјС‹В»: HelpAudit.*, HelpDialog.*. РќРёР¶Рµ РѕРЅРё С†РµР»РёРєРѕРј. HelpDialog.cpp СЏ РЅРµ РІРёРґРµР», РїРѕСЌС‚РѕРјСѓ СЌС‚Рѕ СЂРµРєРѕРЅСЃС‚СЂСѓРєС†РёСЏ РїРѕ РІР°С€РµРјСѓ HelpDialog.h. Р•СЃР»Рё СЃРІРѕР№ .cpp Сѓ РІР°СЃ СЂР°Р±РѕС‡РёР№, РѕСЃС‚Р°РІСЊС‚Рµ РµРіРѕ Рё СЃРІРµСЂСЊС‚Рµ С‚РѕР»СЊРєРѕ РїСѓРЅРєС‚С‹ РёР· РєРѕРЅС†Р° СЃРѕРѕР±С‰РµРЅРёСЏ. РЎР±РѕСЂРєСѓ СЏ РЅРµ РїСЂРѕРІРµСЂСЏР».
+Осталось то, что в прошлом сообщении я отослал «как у Геосхемы»: HelpAudit.*, HelpDialog.*. Ниже они целиком. HelpDialog.cpp я не видел, поэтому это реконструкция по вашему HelpDialog.h. Если свой .cpp у вас рабочий, оставьте его и сверьте только пункты из конца сообщения. Сборку я не проверял.
 HelpCore\HelpDialog.h
-Р’ РІР°С€РµРј Р·Р°РіРѕР»РѕРІРєРµ СЃС‚РѕСЏР» #include "ui_HelpDialog.h", РёР·-Р·Р° РЅРµРіРѕ РїР»Р°РіРёРЅ РёСЃРєР°Р» СЃРіРµРЅРµСЂРёСЂРѕРІР°РЅРЅС‹Р№ С„Р°Р№Р» (РІР°С€Р° РїСЂРѕС€Р»Р°СЏ РѕС€РёР±РєР°). РўРµРїРµСЂСЊ С‚РѕР»СЊРєРѕ РїСЂРµРґРІР°СЂРёС‚РµР»СЊРЅРѕРµ РѕР±СЉСЏРІР»РµРЅРёРµ.
+В вашем заголовке стоял #include "ui_HelpDialog.h", из-за него плагин искал сгенерированный файл (ваша прошлая ошибка). Теперь только предварительное объявление.
 #ifndef HELPDIALOG_H
 #define HELPDIALOG_H
 
@@ -699,7 +699,7 @@ HelpDialog::HelpDialog(QPointer<QHelpEngine> engine, const QString& configPath, 
       m_settings(configPath, QSettings::IniFormat)
 {
     ui->setupUi(this);
-    setAttribute(Qt::WA_DeleteOnClose);   // Р·Р°РєСЂС‹С‚РѕРµ РѕРєРЅРѕ СѓРґР°Р»СЏРµС‚СЃСЏ, QPointer РІ РјРµРЅРµРґР¶РµСЂРµ РѕР±РЅСѓР»СЏРµС‚СЃСЏ
+    setAttribute(Qt::WA_DeleteOnClose);   // закрытое окно удаляется, QPointer в менеджере обнуляется
     setWindowFlags(Qt::Window | Qt::WindowMinimizeButtonHint |
                    Qt::WindowMaximizeButtonHint | Qt::WindowCloseButtonHint);
 
@@ -728,7 +728,7 @@ HelpDialog::HelpDialog(QPointer<QHelpEngine> engine, const QString& configPath, 
     connect(ui->breadcrumbLabel, &QLabel::linkActivated, this,
             [this](const QString& link) { setSource(QUrl(link)); });
 
-    // this РєР°Рє РєРѕРЅС‚РµРєСЃС‚: СЃРІСЏР·Рё СЂРІСѓС‚СЃСЏ РїСЂРё СѓРґР°Р»РµРЅРёРё РѕРєРЅР° (РІРёРґР¶РµС‚С‹ РґРІРёР¶РєР° Р¶РёРІСѓС‚ РґРѕР»СЊС€Рµ)
+    // this как контекст: связи рвутся при удалении окна (виджеты движка живут дольше)
     connect(m_currentBrowser, &HelpBrowser::sourceChanged, this, [this](const QUrl& u) {
         updateBreadcrumbs(u);
         QHelpContentWidget* cw = m_helpEngine->contentWidget();
@@ -758,7 +758,7 @@ HelpDialog::HelpDialog(QPointer<QHelpEngine> engine, const QString& configPath, 
 HelpDialog::~HelpDialog()
 {
     writeSettings();
-    // РІРёРґР¶РµС‚С‹ РїСЂРёРЅР°РґР»РµР¶Р°С‚ РґРІРёР¶РєСѓ Рё РґРѕР»Р¶РЅС‹ РїРµСЂРµР¶РёС‚СЊ РѕРєРЅРѕ
+    // виджеты принадлежат движку и должны пережить окно
     if (m_helpEngine) {
         if (auto* cw = m_helpEngine->contentWidget()) {
             cw->disconnect(this);
@@ -826,17 +826,17 @@ void HelpDialog::updateBreadcrumbs(const QUrl& u)
         idx = idx.parent();
     }
     ui->breadcrumbLabel->setText(path.isEmpty()
-        ? QString::fromUtf8("РЎРїСЂР°РІРєР°")
-        : path.join(" <span style='color:#999;'>в–¶</span> "));
+        ? QString::fromUtf8("Справка")
+        : path.join(" <span style='color:#999;'>▶</span> "));
 }
 HelpCore\HelpDialog.ui
-Р•СЃР»Рё Сѓ РІР°СЃ РµСЃС‚СЊ СЃРІРѕР№, РѕСЃС‚Р°РІСЊС‚Рµ РµРіРѕ. РќСѓР¶РЅРѕ С‚РѕР»СЊРєРѕ, С‡С‚РѕР±С‹ <class> Р±С‹Р» HelpDialog Рё Р±С‹Р»Рё С‚Рµ Р¶Рµ РёРјРµРЅР° РІРёРґР¶РµС‚РѕРІ.
+Если у вас есть свой, оставьте его. Нужно только, чтобы <class> был HelpDialog и были те же имена виджетов.
 <?xml version="1.0" encoding="UTF-8"?>
 <ui version="4.0">
  <class>HelpDialog</class>
  <widget class="QDialog" name="HelpDialog">
   <property name="geometry"><rect><x>0</x><y>0</y><width>1000</width><height>680</height></rect></property>
-  <property name="windowTitle"><string>РЎРїСЂР°РІРєР°</string></property>
+  <property name="windowTitle"><string>Справка</string></property>
   <layout class="QVBoxLayout" name="mainLayout">
    <item>
     <widget class="QToolBar" name="toolBar">
@@ -847,7 +847,7 @@ HelpCore\HelpDialog.ui
    </item>
    <item>
     <widget class="QLabel" name="breadcrumbLabel">
-     <property name="text"><string>РЎРїСЂР°РІРєР°</string></property>
+     <property name="text"><string>Справка</string></property>
      <property name="textFormat"><enum>Qt::RichText</enum></property>
     </widget>
    </item>
@@ -857,10 +857,10 @@ HelpCore\HelpDialog.ui
      <widget class="QTabWidget" name="tabWidget">
       <property name="currentIndex"><number>0</number></property>
       <widget class="QWidget" name="tabContent">
-       <attribute name="title"><string>РЎРѕРґРµСЂР¶Р°РЅРёРµ</string></attribute>
+       <attribute name="title"><string>Содержание</string></attribute>
       </widget>
       <widget class="QWidget" name="tabSearch">
-       <attribute name="title"><string>РџРѕРёСЃРє</string></attribute>
+       <attribute name="title"><string>Поиск</string></attribute>
        <layout class="QVBoxLayout" name="searchLayout"/>
       </widget>
      </widget>
@@ -875,9 +875,9 @@ HelpCore\HelpDialog.ui
     </widget>
    </item>
   </layout>
-  <action name="actBack"><property name="text"><string>РќР°Р·Р°Рґ</string></property><property name="enabled"><bool>false</bool></property></action>
-  <action name="actForward"><property name="text"><string>Р’РїРµСЂС‘Рґ</string></property><property name="enabled"><bool>false</bool></property></action>
-  <action name="actHome"><property name="text"><string>Р”РѕРјРѕР№</string></property></action>
+  <action name="actBack"><property name="text"><string>Назад</string></property><property name="enabled"><bool>false</bool></property></action>
+  <action name="actForward"><property name="text"><string>Вперёд</string></property><property name="enabled"><bool>false</bool></property></action>
+  <action name="actHome"><property name="text"><string>Домой</string></property></action>
  </widget>
  <resources/>
  <connections/>
@@ -1053,13 +1053,13 @@ bool HelpAudit::run(const HelpManager& hm, const QString& csvPath, QString* summ
 
     const int total = items.size();
     const QString s = QString::fromUtf8(
-        "Р­Р»РµРјРµРЅС‚РѕРІ РїСЂРѕРІРµСЂРµРЅРѕ: %1\n"
-        "РџСЂСЏРјРѕРµ РїРѕРїР°РґР°РЅРёРµ: %2 (%3%)\n"
-        "Р§РµСЂРµР· РёРµСЂР°СЂС…РёСЋ: %4 (%5%)\n"
-        "РќРµ РїРѕРєСЂС‹С‚Рѕ: %6 (%7%)\n"
-        "Р‘РёС‚С‹С… СЃСЃС‹Р»РѕРє РІ РєР°СЂС‚Рµ: %8\n"
-        "РЎС‚СЂР°РЅРёС† Р±РµР· СЃСЃС‹Р»РѕРє РёР· РєР°СЂС‚С‹: %9\n"
-        "Р¤Р°Р№Р»: %10")
+        "Элементов проверено: %1\n"
+        "Прямое попадание: %2 (%3%)\n"
+        "Через иерархию: %4 (%5%)\n"
+        "Не покрыто: %6 (%7%)\n"
+        "Битых ссылок в карте: %8\n"
+        "Страниц без ссылок из карты: %9\n"
+        "Файл: %10")
         .arg(total).arg(direct).arg(pct(direct, total))
         .arg(inherited).arg(pct(inherited, total))
         .arg(none).arg(pct(none, total))
@@ -1077,10 +1077,10 @@ void HelpAudit::runInteractive(const HelpManager& hm)
 
     QString summary;
     if (run(hm, path, &summary))
-        QMessageBox::information(nullptr, QString::fromUtf8("РђСѓРґРёС‚ СЃРїСЂР°РІРєРё"), summary);
+        QMessageBox::information(nullptr, QString::fromUtf8("Аудит справки"), summary);
     else
-        QMessageBox::warning(nullptr, QString::fromUtf8("РђСѓРґРёС‚ СЃРїСЂР°РІРєРё"),
-                             QString::fromUtf8("РќРµ СѓРґР°Р»РѕСЃСЊ РІС‹РїРѕР»РЅРёС‚СЊ Р°СѓРґРёС‚: %1").arg(path));
+        QMessageBox::warning(nullptr, QString::fromUtf8("Аудит справки"),
+                             QString::fromUtf8("Не удалось выполнить аудит: %1").arg(path));
 }
 
 bool HelpAudit::journalEnabled() { return g_journal; }
@@ -1126,7 +1126,7 @@ void HelpAudit::logPress(const HelpManager& hm, QObject* target, const HelpResol
 QString HelpAudit::journalSummary()
 {
     QFile f(journalPath());
-    if (!f.open(QIODevice::ReadOnly)) return QString::fromUtf8("Р–СѓСЂРЅР°Р» РїСѓСЃС‚");
+    if (!f.open(QIODevice::ReadOnly)) return QString::fromUtf8("Журнал пуст");
 
     int direct = 0, inherited = 0, none = 0, broken = 0;
     QTextStream in(&f);
@@ -1142,22 +1142,22 @@ QString HelpAudit::journalSummary()
     }
     const int total = direct + inherited + none;
     return QString::fromUtf8(
-        "РќР°Р¶Р°С‚РёР№ F1 РІ Р¶СѓСЂРЅР°Р»Рµ: %1\n"
-        "РџСЂСЏРјРѕРµ РїРѕРїР°РґР°РЅРёРµ: %2 (%3%)\n"
-        "Р§РµСЂРµР· РёРµСЂР°СЂС…РёСЋ: %4 (%5%)\n"
-        "Р—Р°РїР°СЃРЅР°СЏ СЃС‚СЂР°РЅРёС†Р°: %6 (%7%)\n"
-        "РџРµСЂРµС…РѕРґРѕРІ РЅР° РѕС‚СЃСѓС‚СЃС‚РІСѓСЋС‰СѓСЋ СЃС‚СЂР°РЅРёС†Сѓ: %8")
+        "Нажатий F1 в журнале: %1\n"
+        "Прямое попадание: %2 (%3%)\n"
+        "Через иерархию: %4 (%5%)\n"
+        "Запасная страница: %6 (%7%)\n"
+        "Переходов на отсутствующую страницу: %8")
         .arg(total).arg(direct).arg(pct(direct, total))
         .arg(inherited).arg(pct(inherited, total))
         .arg(none).arg(pct(none, total)).arg(broken);
 }
-Р§С‚Рѕ СЃРІРµСЂРёС‚СЊ СЃ РІР°С€РёРј HelpDialog.cpp, РµСЃР»Рё РѕСЃС‚Р°РІР»СЏРµС‚Рµ СЃРІРѕР№
-	1.	РќРµС‚ #include "ui_HelpDialog.h" РІ .h, РѕРЅ С‚РѕР»СЊРєРѕ РІ .cpp.
-	2.	РљР»Р°СЃСЃ РІ .ui РЅР°Р·С‹РІР°РµС‚СЃСЏ HelpDialog.
-	3.	РќРµС‚ HelpManager::instance(): РїСЂРѕСЃС‚СЂР°РЅСЃС‚РІРѕ РёРјС‘РЅ Р±РµСЂС‘С‚СЃСЏ РёР· РґРІРёР¶РєР°.
-	4.	РЎС‚РѕРёС‚ Qt::WA_DeleteOnClose. Р‘РµР· СЌС‚РѕРіРѕ Р·Р°РєСЂС‹С‚С‹Р№ РґРёР°Р»РѕРі С‚РѕР»СЊРєРѕ РїСЂСЏС‡РµС‚СЃСЏ, Р° РІ openHelp РїСЂРё РїРѕРІС‚РѕСЂРЅРѕРј РІС‹Р·РѕРІРµ show() РЅРµ РІС‹РїРѕР»РЅСЏРµС‚СЃСЏ, Рё РѕРєРЅРѕ РЅРµ РїРѕСЏРІРёС‚СЃСЏ.
-	5.	Р’СЃРµ connect Рє РІРёРґР¶РµС‚Р°Рј РґРІРёР¶РєР° РёРґСѓС‚ СЃ this РєРѕРЅС‚РµРєСЃС‚РѕРј.
-РўРµРїРµСЂСЊ РєРѕРјРїР»РµРєС‚ РўРµС…СЃС…РµРјС‹ РїРѕР»РЅС‹Р№: HelpManager.* РёР· РїСЂРѕС€Р»РѕРіРѕ СЃРѕРѕР±С‰РµРЅРёСЏ, СЌС‚Рё С‡РµС‚С‹СЂРµ С„Р°Р№Р»Р°, HelpModule.h, CMakeLists.txt Рё creator'С‹. Р”Р°Р»СЊС€Рµ РЅСѓР¶РЅС‹ С‚РѕР»СЊРєРѕ СЃР±РѕСЂРєР° СЃ -DTECSCHEME_BUILD_CH_HELP=ON Рё РїР°РїРєР° РїР»Р°РіРёРЅРѕРІ РІ install. Р•СЃР»Рё РїРѕСЏРІРёС‚СЃСЏ РѕС€РёР±РєР°, РїСЂРёС€Р»РёС‚Рµ РїРµСЂРІСѓСЋ.
+Что сверить с вашим HelpDialog.cpp, если оставляете свой
+	1.	Нет #include "ui_HelpDialog.h" в .h, он только в .cpp.
+	2.	Класс в .ui называется HelpDialog.
+	3.	Нет HelpManager::instance(): пространство имён берётся из движка.
+	4.	Стоит Qt::WA_DeleteOnClose. Без этого закрытый диалог только прячется, а в openHelp при повторном вызове show() не выполняется, и окно не появится.
+	5.	Все connect к виджетам движка идут с this контекстом.
+Теперь комплект Техсхемы полный: HelpManager.* из прошлого сообщения, эти четыре файла, HelpModule.h, CMakeLists.txt и creator'ы. Дальше нужны только сборка с -DTECSCHEME_BUILD_CH_HELP=ON и папка плагинов в install. Если появится ошибка, пришлите первую.
 
 
 
